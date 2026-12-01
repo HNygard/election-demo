@@ -17,3 +17,9 @@ test('cloud counts same word case-insensitively and sorts by count', () => {
   assert.deepEqual(c.snapshot().words, [{ text: 'tests', count: 2 }, { text: 'docs', count: 1 }]);
   assert.equal(c.snapshot().total, 3);
 });
+test('a vote on an existing item is just another add of the same text', () => {
+  const c = new Cloud('q');
+  c.add('docs');
+  c.add('Docs ');   // what a tap on the "docs" item sends, or someone typing it
+  assert.deepEqual(c.snapshot().words, [{ text: 'docs', count: 2 }]);
+});

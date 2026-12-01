@@ -13,7 +13,7 @@ This is why it is mounted in `src/server.js` **before** the `morgan` request log
 
 | Path | For |
 |---|---|
-| `/wordcloud/` | The audience: type a word or short phrase (2-40 characters) |
+| `/wordcloud/` | The audience: type a word or short phrase (2-40 characters), or tap an existing item to add a vote for it |
 | `/wordcloud/screen.html` | Share this on screen: the live cloud, the question, a QR code and the join address |
 
 ## Run
@@ -44,5 +44,6 @@ node wordcloud/src/smoke.mjs http://localhost:3000/wordcloud # against a running
 
 - Answers are shown with `textContent` only, never parsed as HTML.
 - Identical answers are merged after trimming, lowercasing and collapsing whitespace. A phrase stays one item.
+- A vote is just another submission of the same text, so the server needs nothing extra: the item gets bigger on the screen. The join page remembers on the device (session storage) what you already voted for, so a tap only counts once per device. Typing the same text again still adds.
 - One talk at a time: one question, one cloud.
 - Page URLs are relative, so it works under any mount path.

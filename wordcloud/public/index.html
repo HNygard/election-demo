@@ -8,11 +8,19 @@
   body { margin: 0; font-family: system-ui, sans-serif; background: #111; color: #eee; display: flex; justify-content: center; }
   main { width: 100%; max-width: 480px; padding: 1.2rem; box-sizing: border-box; }
   h1 { font-size: 1.3rem; line-height: 1.3; }
+  h2 { font-size: 1rem; color: #9ad; margin: 1.6rem 0 .5rem; font-weight: 600; }
   input { width: 100%; box-sizing: border-box; font-size: 1.1rem; padding: .7rem; border-radius: 8px; border: 1px solid #444; background: #1c1c1c; color: #fff; }
-  button { margin-top: .6rem; width: 100%; font-size: 1.1rem; padding: .7rem; border: 0; border-radius: 8px; background: #4a9eff; color: #fff; }
-  button:disabled { opacity: .5; }
+  #b { margin-top: .6rem; width: 100%; font-size: 1.1rem; padding: .7rem; border: 0; border-radius: 8px; background: #4a9eff; color: #fff; }
+  #b:disabled { opacity: .5; }
   #msg { min-height: 1.4em; color: #9ad; margin-top: .6rem; }
   small { color: #888; display: block; margin-top: 1.5rem; }
+  #items { display: flex; flex-direction: column; gap: .4rem; }
+  .item { display: flex; align-items: center; gap: .7rem; width: 100%; text-align: left; font-size: 1rem; padding: .6rem .7rem; border-radius: 8px; border: 1px solid #333; background: #1c1c1c; color: #eee; cursor: pointer; }
+  .item .n { min-width: 1.6rem; text-align: center; font-weight: 700; color: #ffd54f; }
+  .item .t { flex: 1; }
+  .item .plus { color: #4a9eff; font-weight: 700; }
+  .item.voted { border-color: #2e5a3a; color: #aaa; cursor: default; }
+  .item.voted .plus { color: #66bb6a; }
 </style>
 </head>
 <body>
@@ -23,22 +31,80 @@
     <button id="b">Send</button>
   </form>
   <div id="msg"></div>
+
+  <div id="existing" hidden>
+    <h2>Already suggested &mdash; tap to add your vote</h2>
+    <div id="items"></div>
+  </div>
+
   <small>Anonymous. Nothing is saved: the cloud only lives while it is on screen. Don't write anything confidential.</small>
 </main>
 <script>
   const q = document.getElementById('q'), f = document.getElementById('f'), w = document.getElementById('w'), b = document.getElementById('b'), msg = document.getElementById('msg');
-  fetch('api/state').then(r => r.json()).then(s => q.textContent = s.question);
-  new EventSource('api/stream').onmessage = e => { q.textContent = JSON.parse(e.data).question; };
+  const items = document.getElementById('items'), existing = document.getElementById('existing');
+
+  // Same normalisation as the server, only used to remember on this device what you have voted for.
+  const norm = s => s.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+  const voted = new Set(JSON.parse(sessionStorage.getItem('voted') || '[]'));
+  const remember = text => { voted.add(text); sessionStorage.setItem('voted', JSON.stringify([...voted])); };
+
+  async function send(word) {
+    const r = await fetch('api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ word }) });
+    return r.json();
+  }
+
+  // The list is updated in place, never rebuilt, so a tap is not lost when a live update arrives.
+  // Items stay where they are; items that arrive later go on top.
+  const els = new Map();   // text -> { el, n, p }
+  const counts = new Map();
+
+  function paint(text) {
+    const e = els.get(text);
+    if (!e) return;
+    e.n.textContent = counts.get(text);
+    e.el.classList.toggle('voted', voted.has(text));
+    e.p.textContent = voted.has(text) ? '✓' : '+1';
+  }
+
+  function addItem(text, onTop) {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'item';
+    const n = document.createElement('span'); n.className = 'n';
+    const t = document.createElement('span'); t.className = 't'; t.textContent = text;   // textContent: answers are never HTML
+    const p = document.createElement('span'); p.className = 'plus';
+    el.append(n, t, p);
+    el.onclick = async () => {
+      if (voted.has(text)) return;
+      remember(text); counts.set(text, (counts.get(text) || 0) + 1); paint(text);   // show it at once
+      try { await send(text); } catch { voted.delete(text); sessionStorage.setItem('voted', JSON.stringify([...voted])); paint(text); }
+    };
+    els.set(text, { el, n, p });
+    onTop ? items.prepend(el) : items.append(el);
+  }
+
+  let first = true;
+  function onState(s) {
+    q.textContent = s.question;
+    for (const x of s.words) counts.set(x.text, x.count);
+    for (const x of s.words) if (!els.has(x.text)) addItem(x.text, !first);   // first load: biggest first
+    if (s.words.length) first = false;
+    for (const x of s.words) paint(x.text);
+    existing.hidden = els.size === 0;
+  }
+
+  fetch('api/state').then(r => r.json()).then(onState);
+  new EventSource('api/stream').onmessage = e => onState(JSON.parse(e.data));
+
   f.addEventListener('submit', async ev => {
     ev.preventDefault();
     const word = w.value.trim();
     if (!word) return;
     b.disabled = true;
     try {
-      const r = await fetch('api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ word }) });
-      const j = await r.json();
-      msg.textContent = j.ok ? 'Thanks! Add another if you like.' : (j.error || 'Something went wrong');
-      if (j.ok) w.value = '';
+      const j = await send(word);
+      msg.textContent = j.ok ? 'Thanks! Add another, or vote on one below.' : (j.error || 'Something went wrong');
+      if (j.ok) { remember(norm(word)); w.value = ''; paint(norm(word)); }
     } catch { msg.textContent = 'No connection, try again'; }
     b.disabled = false; w.focus();
   });
