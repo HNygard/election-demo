@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import { marked } from 'marked';
 import { generateMockVotes } from './mockData.js';
 import { url } from 'inspector';
+import { createWordcloudRouter } from '../wordcloud/src/router.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -79,6 +80,10 @@ app.get('/api/qr-code', async (req, res) => {
 
 // Call startVotingSimulation once on server start
 startVotingSimulation();
+
+// Live word cloud for talks, at /wordcloud. Mounted before request logging and the
+// voter-data middleware on purpose: nothing from it is logged or collected.
+app.use('/wordcloud', createWordcloudRouter());
 
 // Request logging
 app.use(morgan(':method :url :status :res[content-length] - :response-time ms :remote-addr'));

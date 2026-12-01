@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Word cloud - screen</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111; color: #eee; font-family: system-ui, sans-serif; overflow: hidden; }
+  header { position: absolute; top: 0; left: 0; right: 0; padding: .8rem 1.2rem; display: flex; gap: 1.2rem; align-items: center; z-index: 2; }
+  #q { font-size: 1.6rem; font-weight: 600; flex: 1; }
+  #join { text-align: right; font-size: 1rem; color: #9ad; }
+  #qr { width: 110px; height: 110px; display: block; margin-left: auto; }
+  #count { position: absolute; left: 1.2rem; bottom: .8rem; color: #888; }
+  svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  text { font-weight: 700; text-anchor: middle; dominant-baseline: central; transition: transform .6s ease, font-size .6s ease; }
+</style>
+</head>
+<body>
+<header>
+  <div id="q"></div>
+  <div id="join"><img id="qr" src="api/qr.svg" alt="QR code to join"><span id="url"></span></div>
+</header>
+<svg id="svg"></svg>
+<div id="count"></div>
+<script>
+  const svg = document.getElementById('svg'), NS = 'http://www.w3.org/2000/svg';
+  const colors = ['#4a9eff', '#66bb6a', '#f4a261', '#ab47bc', '#26c6da', '#ef5350', '#ffd54f'];
+  const ctx = document.createElement('canvas').getContext('2d');
+  let state = { words: [], total: 0, question: '' };
+  const nodes = new Map();
+
+  const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+
+  function layout() {
+    const W = innerWidth, H = innerHeight, cx = W / 2, cy = H / 2 + 40;
+    const max = state.words[0]?.count || 1;
+    const scale = Math.min(W, H) / 700;
+    const placed = [];
+    const out = [];
+    for (const { text, count } of state.words.slice(0, 120)) {
+      const full = (16 + 64 * Math.sqrt(count / max)) * scale * (1 + 0.5 / (1 + state.words.length / 10));
+      // Shrink a word until it fits, so nothing the audience wrote is silently left out.
+      for (let size = full; size >= 9; size *= 0.88) {
+        ctx.font = `700 ${size}px system-ui`;
+        const w = ctx.measureText(text).width + 8, h = size * 1.15;
+        let x = cx, y = cy, ok = false;
+        for (let t = 0; t < 600 && !ok; t += 0.35) {
+          const r = 4 * t;
+          x = cx + r * Math.cos(t) * 1.6; y = cy + r * Math.sin(t);
+          const inQrCorner = x + w / 2 > W - 200 && y - h / 2 < 170;
+          ok = !inQrCorner && x - w / 2 > 6 && x + w / 2 < W - 6 && y - h / 2 > 100 && y + h / 2 < H - 30 &&
+            !placed.some(p => Math.abs(p.x - x) < (p.w + w) / 2 && Math.abs(p.y - y) < (p.h + h) / 2);
+        }
+        if (ok) { placed.push({ x, y, w, h }); out.push({ text, size, x, y }); break; }
+      }
+    }
+    return out;
+  }
+
+  function render() {
+    document.getElementById('q').textContent = state.question;
+    document.getElementById('count').textContent = `${state.total} answers · ${state.words.length} different`;
+    const out = layout();
+    const keep = new Set(out.map(o => o.text));
+    for (const [t, n] of nodes) if (!keep.has(t)) { n.remove(); nodes.delete(t); }
+    for (const o of out) {
+      let n = nodes.get(o.text);
+      if (!n) {
+        n = document.createElementNS(NS, 'text');
+        n.textContent = o.text;           // textContent only: answers are never parsed as HTML
+        n.setAttribute('fill', colors[hash(o.text) % colors.length]);
+        n.style.transform = `translate(${o.x}px, ${o.y}px)`;
+        svg.appendChild(n); nodes.set(o.text, n);
+      }
+      n.style.fontSize = o.size + 'px';
+      n.style.transform = `translate(${o.x}px, ${o.y}px)`;
+    }
+  }
+
+  fetch('api/join-url').then(r => r.json()).then(j => document.getElementById('url').textContent = j.url.replace(/^https?:\/\//, ''));
+  new EventSource('api/stream').onmessage = e => { state = JSON.parse(e.data); render(); };
+  addEventListener('resize', render);
+</script>
+</body>
+</html>
